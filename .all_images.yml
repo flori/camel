@@ -1,0 +1,34 @@
+dockerfile: |-
+  RUN apk add --no-cache build-base yaml-dev openssl-dev git ghostscript
+  RUN printf '#!/bin/sh\nexit 0\n' > /usr/local/bin/say && chmod +x /usr/local/bin/say
+
+script: &script |-
+  echo -e "\e[1m"
+  ruby -v
+  echo -e "\e[0m"
+  bundle install --jobs=$(nproc)
+  git config --global --add safe.directory /work
+  bundle exec rake
+
+before: |-
+  echo 🏁 Preparing…
+  echo Deleting Gemfile.lock
+  rm -f Gemfile.lock
+
+after: |-
+  if [[ "$RESULT" = "1" ]]
+  then
+    echo 😵 Some tests failed!
+  else
+    echo 🥳 All tests passed!
+  fi
+  echo Deleting Gemfile.lock
+  rm -f Gemfile.lock
+
+fail_fast: true
+
+images:
+  ruby:4.0-alpine: *script
+  ruby:3.4-alpine: *script
+  ruby:3.3-alpine: *script
+  ruby:3.2-alpine: *script

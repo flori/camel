@@ -1,0 +1,104 @@
+#!/usr/bin/env ruby
+#
+# A console interface for interacting with the Camel API.
+#
+# This script provides an interactive Ruby console (IRB) pre-configured with an
+# Camel client instance, enabling direct experimentation with the Camel API.
+# It automatically loads the Camel client with the appropriate base URL, which
+# can be configured via environment variables.
+#
+# Environment Variables:
+#   - CAMEL_URL: The base URL of the Camel API server (e.g., 'http://localhost:8080').
+#
+# The script will:
+# - Initialize an Camel client with the configured base URL
+# - Start an IRB session with the client available as the `camel` variable
+# - Display version and connection information
+# - Show available API methods via `camel.help`
+
+require 'camel'
+include Camel
+require 'irb'
+require 'irb/history'
+
+# The base_url method returns the Camel API base URL.
+#
+# It first checks for the CAMEL_URL environment variable.
+# The result is normalized via {Camel.base_url}.
+#
+# @return [URI, nil] the normalized base URL for the Camel API
+def base_url
+  Camel.base_url(ENV['CAMEL_URL'])
+end
+
+# The client_config method retrieves and merges client configuration settings.
+#
+# This method fetches the base URL from the instance variable and combines it
+# with configuration data parsed from the CAMEL_CLIENT environment variable.
+# If the environment variable is not set, it defaults to an empty JSON object.
+#
+# @return [ Hash ] a hash containing the merged configuration settings
+def client_config
+  Client::Config[
+    { base_url:, api_key: } | JSON(ENV.fetch('CAMEL_CLIENT', '{}')).transform_keys(&:to_sym)
+  ]
+end
+
+# Retrieves the Camel API key from the environment variable CAMEL_API_KEY.
+#
+# @return [ String, nil ] the API key value or nil if the environment variable
+#   is not set
+def api_key
+  ENV['CAMEL_API_KEY']
+end
+
+# The camel method provides access to a configured Camel client instance.
+#
+# This method initializes and returns a singleton instance of the Camel client,
+# using the base URL specified in the base_url parameter. If an instance already
+# exists, it returns the cached version instead of creating a new one.
+#
+# @return [ Camel::Client ] a configured Camel client instance
+def camel
+  $camel ||= Client.configure_with(client_config)
+end
+
+# The model method retrieves the Camel model name from the environment.
+#
+# This method returns the name of the Camel model to be used for API requests,
+# falling back to a default value of 'tiny' if the CAMEL_MODEL environment
+# variable is not set.
+#
+# @return [ String ] the name of the Camel model to use, either from the
+#         CAMEL_MODEL environment variable or the default 'llama3.1'
+def model
+  ENV.fetch('CAMEL_MODEL', 'tiny')
+end
+
+# The options method retrieves and parses model options from the environment.
+#
+# This method fetches the CAMEL_MODEL_OPTIONS environment variable, parses it
+# as JSON, and converts it into an Camel::Options object for use with model
+# commands.
+#
+# @return [ Camel::Options ] an options object initialized with values from
+#   the environment
+def options
+  Camel::Options.from_hash(JSON(ENV.fetch('CAMEL_MODEL_OPTIONS', '{}')))
+end
+
+IRB.setup nil
+IRB.conf[:MAIN_CONTEXT] = IRB::Irb.new.context
+IRB.conf[:HISTORY_FILE] = File.join(ENV.fetch('HOME'), '.camel_console-history')
+IRB.conf[:SAVE_HISTORY] = 1000
+require 'irb/ext/multi-irb'
+if io = IRB.conf[:MAIN_CONTEXT].io and io.support_history_saving?
+  io.load_history
+  at_exit { io.save_history }
+end
+puts "Now connected to camel server, version %s, at %s" % [
+  Term::ANSIColor.bold { camel.version.version },
+  Term::ANSIColor.hyperlink(camel.base_url) { camel.base_url },
+]
+camel.help
+IRB.irb nil, camel

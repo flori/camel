@@ -1,0 +1,7 @@
+{
+  "seed": 42,
+  "max_tokens": 1024,
+  "temperature": 0.666,
+  "top_p": 0.95,
+  "stop": ["END"]
+}

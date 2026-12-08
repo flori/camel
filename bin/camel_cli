@@ -1,0 +1,231 @@
+#!/usr/bin/env ruby
+#
+# Camel CLI tool for interacting with Camel models via command line.
+#
+# This script provides a command-line interface to communicate with Camel
+# models, supporting chat sessions, prompt templating, and various
+# configuration options. It can be used for both interactive and automated
+# model interactions.
+#
+# Features:
+#   - Chat sessions with model responses
+#   - Prompt templating with variable substitution
+#   - Streaming and thinking modes
+#   - Configuration via environment variables or command-line options
+#   - JSON-based chat history persistence
+#
+# Environment Variables:
+#   - CAMEL_URL: Base URL for Camel server (default: 'http://localhost')
+#   - CAMEL_CLIENT: JSON configuration for client
+#   - CAMEL_MODEL: Default model to use (default: 'tiny')
+#   - CAMEL_MODEL_OPTIONS: JSON model options
+#   - CAMEL_SYSTEM: Default system prompt
+#   - CAMEL_PROMPT: Default user prompt
+
+require 'camel'
+include Camel
+require 'tins'
+include Tins::GO
+require 'tins/xt'
+require 'json'
+require 'tmpdir'
+
+module Camel::Handlers
+  # A handler that starts a chat session and prints the initial response.
+  #
+  # @example
+  #   chat(model: 'tiny', messages: message, &ChatStart)
+  class ChatStart
+    include Camel::Handlers::Concern
+
+    # The initialize method sets up a new ChatStart handler instance with the
+    # specified output.
+    #
+    # @param output [IO] the output stream to write markdown content to,
+    #   defaults to $stdout
+    def initialize(output: $stdout)
+      super
+      @output.sync = true
+      @content     = ''
+    end
+
+    # The content attribute reader returns the textual content of the message.
+    #
+    # @return [ String ] the content of the message
+    attr_reader :content
+
+    # The call method processes a response by appending its content to an
+    # internal buffer and output stream. It also appends a newline and flushes
+    # the output when the response indicates completion.
+    #
+    # @param response [Object] the response object to process
+    # @return [self] returns itself to allow for method chaining
+    def call(response)
+      if content = response.response
+        @content << content
+        @output << content
+      end
+      response.done and @output.puts
+      self
+    end
+  end
+end
+
+# Returns the contents of a file or string, or a default value if neither is provided.
+#
+# @param [String] path_or_content The path to a file or a string containing
+#                 the content.
+#
+# @param [String] default The default value to return if no valid input is
+#                 given. Defaults to nil.
+#
+# @return [String] The contents of the file, the string, or the default value.
+#
+# @example Get the contents of a file
+#   get_file_argument('path/to/file')
+#
+# @example Use a string as content
+#   get_file_argument('string content')
+#
+# @example Return a default value if no valid input is given
+#   get_file_argument(nil, default: 'default content')
+def get_file_argument(path_or_content, default: nil)
+  if path_or_content.present? && path_or_content.size < 2 ** 15 &&
+      File.basename(path_or_content).size < 2 ** 8 &&
+      File.exist?(path_or_content)
+    then
+    File.read(path_or_content)
+  elsif path_or_content.present?
+    path_or_content
+  else
+    default
+  end
+end
+
+# The usage method displays the command-line usage information for the
+# camel_cli executable.
+#
+# This method prints out a formatted help message that describes all available
+# options and their expected arguments for using the camel_cli tool.
+def usage
+  puts <<~EOT
+    Usage: #{File.basename($0)} [OPTIONS]
+
+      -u URL         the camel base url, $CAMEL_URL
+      -c CLIENT      the camel client config (JSON), $CAMEL_CLIENT
+      -m MODEL       the camel model to chat with, $CAMEL_MODEL
+      -M OPTIONS     the camel model options (JSON), $CAMEL_MODEL_OPTIONS
+      -s SYSTEM      the system prompt as plain text, $CAMEL_SYSTEM
+      -p PROMPT      the user prompt as plain text, $CAMEL_PROMPT
+                     if it contains %{stdin} it is substituted by stdin input
+      -P VARIABLE    sets prompt var %{foo} to "bar" if VARIABLE is foo=bar
+      -H HANDLER     the handler to use for the response, defaults to Print
+      -I IMAGE       image is sent to the (visual) model (can be used many times)
+      -S             use streaming for generation
+      -T [LEVEL]     think mode: 'true', 'false' (the default),
+                                 'nil' (server default), or effort string
+      -d             enable debug mode
+      -i             display camel server version information
+      -h             this help
+
+  EOT
+  exit 0
+end
+
+opts = go 'u:m:M:s:p:P:H:c:I:T:Sdih', defaults: { ?H => 'Print', ?T => 'false' }
+
+opts[?h] and usage
+
+base_url = Camel.base_url(opts[?u] || ENV['CAMEL_URL'])
+api_key  = ENV['CAMEL_API_KEY']
+client_config = Client::Config[
+  { base_url:, api_key:, debug: !!opts[?d] } |
+  JSON(get_file_argument(opts[?c], default: ENV['CAMEL_CLIENT']).full? || '{}')
+]
+model         = (opts[?m] || ENV['CAMEL_MODEL']).full? || 'tiny'
+model_options = JSON(get_file_argument(opts[?M], default: ENV['CAMEL_MODEL_OPTIONS']))
+options = if model_options.is_a?(Hash)
+            Camel::Options.from_hash(model_options)
+          else
+            Camel::Options.new
+          end
+system = get_file_argument(opts[?s], default: ENV['CAMEL_SYSTEM'])
+prompt = get_file_argument(opts[?p], default: ENV['CAMEL_PROMPT'])
+images = opts[?I].to_a.map { Camel::Image.for_filename(_1) }
+
+camel = Client.configure_with(client_config)
+
+case
+when opts[?i]
+  puts camel.version.version
+  exit
+when prompt.nil?
+  prompt = STDIN.read
+else
+  vars = prompt.named_placeholders
+  stdin = (STDIN.read if vars.include?(:stdin)).to_s
+  values = opts[?P].to_a.inject({ stdin: }) { |h, pair|
+    n, v = pair.split(?=, 2)
+    h.merge(n.to_sym => v)
+  }
+  default = -> v {
+    msg = "prompt var #{v.inspect} not set"
+    STDERR.puts msg
+    "[#{msg}]"
+  }
+  prompt = prompt.named_placeholders_interpolate(values, default:)
+end
+
+if opts[?d]
+  puts <<~EOT
+    base_url      = #{base_url.inspect}
+    model         = #{model.inspect}
+    system        = #{system.inspect}
+    prompt        = #{prompt.inspect}
+    options       = #{options.to_json}
+    client_config = #{client_config.to_json}
+  EOT
+end
+
+handler = Camel::Handlers.const_get(opts[?H])
+handler = case
+          when handler == Camel::Handlers::ChatStart
+            handler.new
+          when handler == Camel::Handlers::Markdown
+            handler.new(stream: !!opts[?S])
+          else
+            handler
+          end
+think = case opts[?T]
+        when 'true'  then true       # -T true
+        when 'false' then false      # -T false
+        when 'nil'   then nil        # server side configured default
+        else              opts[?T]   # -T xhigh
+        end
+
+camel.generate(
+  model:    ,
+  system:   ,
+  prompt:   ,
+  options:  ,
+  images:   images,
+  stream:   !!opts[?S],
+  think:    ,
+  &handler
+)
+
+if handler.is_a?(Camel::Handlers::ChatStart)
+  filename = File.join(Dir.tmpdir, 'chat_start_%u.json' % $$)
+  File.secure_write(filename) do |out|
+    JSON.dump(
+      [
+        Message.new(role: 'user', content: prompt),
+        Message.new(role: 'assistant', content: handler.content),
+      ],
+      out
+    )
+  end
+  if STDERR.tty?
+    STDERR.puts "\nContinue the chat in camel_chat with:\n  /input %s" % filename
+  end
+end

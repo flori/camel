@@ -1,0 +1,142 @@
+#!/usr/bin/env ruby
+#
+# A utility script that displays information about running models in a
+# formatted table.
+#
+# This script queries the Camel API's /running endpoint (llama-swap) and
+# presents currently loaded models with:
+#
+# * Model name and ID
+# * Configured TTL (seconds)
+# * Description from the llama-swap YAML config
+#
+# == Usage
+#
+#   camel_running [-f json|yaml|table] [-i SECONDS]
+#
+# The script uses the CAMEL_URL environment variable for the API endpoint.
+
+require 'camel'
+include Camel
+require 'terminal-table'
+require 'term/ansicolor'
+require 'tins/xt'
+include Tins::GO
+
+# The usage method displays the command-line usage information for the
+# application.
+#
+# This method prints a formatted help message to the standard output, showing
+# the available command-line options and their descriptions, and then exits the
+# program. It is typically called when the user requests help or when invalid
+# arguments are provided.
+def usage
+  puts <<~EOT
+    Usage: #{File.basename($0)} [OPTIONS]
+
+      -f FORMAT      output format: json, yaml, or table (default)
+      -i INTERVAL    output the running table every INTERVAL seconds
+      -h             this help
+
+  EOT
+  exit 0
+end
+
+# The base_url method returns the Camel API base URL.
+#
+# It first checks for the CAMEL_URL environment variable. The result is
+# normalized via {Camel.base_url}.
+#
+# @return [URI, nil] the normalized base URL for the Camel API
+def base_url
+  Camel.base_url(ENV['CAMEL_URL'])
+end
+
+
+# Format a TTL value (seconds) into a human-readable duration string.
+#
+# @param ttl [ Integer ] the TTL in seconds as returned by /running
+#
+# @return [ String ] a formatted duration string (e.g. "30m", "1+00:00:00")
+def format_expiry(ttl)
+  Tins::Duration.new(ttl).to_human(style: :abbrev)
+end
+
+# Fetch the list of currently running models from the Camel server.
+#
+# @return [ Array, nil ] an array of running model objects, or nil
+#   if no models are loaded
+def fetch_running_models
+  camel = Client.new(base_url:)
+  camel.running.running
+end
+
+# Transform raw /running model objects into display-ready hashes.
+#
+# @param models [ Array ] model objects from the /running endpoint
+#
+# @return [ Array<Hash> ] hashes with keys: name, id, ttl, description
+def interpret_models(models)
+  names = %w[ name id ttl description ]
+  models.map do |model|
+    hash = {}
+    names.zip(
+      [
+        model.name,
+        model.model,
+        format_expiry(model.ttl),
+        model.description,
+      ]
+    ) do |n, v|
+      hash[n] = v
+    end
+    hash
+  end
+end
+
+# Render a Terminal::Table with the model data and print it to STDOUT.
+#
+# @param models [ Array<Hash> ] display-ready model hashes
+def ps_table(models)
+  table = Terminal::Table.new
+  table.style = {
+    all_separators: true,
+    border:         :unicode_round,
+  }
+  headings = models.first.keys.map(&:upcase)
+  table.headings = headings
+  models.each { |model| table << model.values }
+  puts table
+end
+
+c = Term::ANSIColor
+
+opts = go 'f:i:h'
+
+opts[?h] and usage
+
+case opts[?f]
+when 'json'
+  models = fetch_running_models or exit
+  puts JSON.pretty_generate(interpret_models(models))
+when 'yaml'
+  models = fetch_running_models or exit
+  YAML.dump(interpret_models(models), STDOUT)
+else
+  duration = opts[?i].to_i.clamp(0..)
+  begin
+    print c.move_home, c.erase_in_display(nil) if duration > 0
+    if models = fetch_running_models.full?
+      ps_table(interpret_models(models))
+    end
+    duration == 0 and exit 0
+    sleep duration
+  rescue Interrupt
+    puts "\n *** Interrupted."
+    exit 0
+  rescue => e
+    warn "Caught #{e.class}: #{e}"
+    sleep duration
+  end while duration > 0
+  exit 1
+end

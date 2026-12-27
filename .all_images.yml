@@ -28,6 +28,7 @@ after: |-
 fail_fast: true
 
 images:
+  ruby:4.1-alpine: *script
   ruby:4.0-alpine: *script
   ruby:3.4-alpine: *script
   ruby:3.3-alpine: *script

@@ -74,7 +74,13 @@ class Camel::MessageEncoder
         role:    message.role,
         content:    ,
       }
-      result[:tool_calls] = message.tool_calls if message.tool_calls.full?
+      if message.tool_calls&.full?
+        result[:tool_calls] = message.tool_calls.map do |tc|
+          tc = tc.dup
+          tc[:type] ||= 'function'
+          tc
+        end
+      end
       if message.role == 'tool'
         result[:tool_call_id] = message.tool_call_id if message.tool_call_id
         result[:name]         = message.tool_name    if message.tool_name

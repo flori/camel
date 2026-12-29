@@ -60,7 +60,20 @@ describe Camel::MessageEncoder do
       )
       result = described_class.new(message).perform
       expect(result[0][:tool_calls]).to eq(
-        [ { id: '1', function: { name: 'get_weather' } } ]
+        [ { id: '1', type: 'function', function: { name: 'get_weather' } } ]
+      )
+    end
+
+    it 'preserves an existing type key in tool_calls' do
+      message = Camel::Message.new(
+        role: 'assistant', content: '',
+        tool_calls: [ { id: '1', type: 'function',
+                        function: { name: 'get_weather' } } ]
+      )
+      result = described_class.new(message).perform
+      expect(result[0][:tool_calls]).to eq(
+        [ { id: '1', type: 'function',
+            function: { name: 'get_weather' } } ]
       )
     end
 

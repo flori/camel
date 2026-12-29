@@ -202,7 +202,14 @@ class Camel::Client
                 else
                   Camel::Errors::BadRequestError
                 end
-        raise klass, "#{response.status} #{error_body.inspect}"
+        msg = "#{response.status} #{error_body.inspect}"
+        if klass == Camel::Errors::ContextSizeExceededError
+          raise klass.new(msg,
+                          n_ctx:           err&.error&.n_ctx,
+                          n_prompt_tokens: err&.error&.n_prompt_tokens)
+        else
+          raise klass, msg
+        end
       when 404
         begin
           error_response = JSON.parse(error_body, object_class: JSON::GenericObject)

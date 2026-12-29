@@ -130,7 +130,24 @@ describe Camel::Client do
     }.to raise_error(Camel::Errors::BadRequestError, /exceed_context_size_error/)
   end
 
-  it 'raises ContextSizeExceededError when server reports exceed_context_size_error' do
+  it 'raises ContextSizeExceededError with n_ctx and n_prompt_tokens' do
+    expect(excon).to receive(:send) do |_method, args|
+      block = args[:response_block]
+      block.call('{"error":{"type":"exceed_context_size_error",' \
+                 '"message":"context overflow",' \
+                 '"n_ctx":4096,"n_prompt_tokens":5000}}', 0, 0)
+      double(status: 400, body: '')
+    end
+    expect {
+      camel.generate(model: 'tiny', prompt: 'Hello', stream: true)
+    }.to raise_error do |err|
+      expect(err).to be_a(Camel::Errors::ContextSizeExceededError)
+      expect(err.n_ctx).to eq 4096
+      expect(err.n_prompt_tokens).to eq 5000
+    end
+  end
+
+  it 'raises ContextSizeExceededError with nil attrs when fields are absent' do
     expect(excon).to receive(:send) do |_method, args|
       block = args[:response_block]
       block.call('{"error":{"type":"exceed_context_size_error",' \
@@ -139,7 +156,10 @@ describe Camel::Client do
     end
     expect {
       camel.generate(model: 'tiny', prompt: 'Hello', stream: true)
-    }.to raise_error(Camel::Errors::ContextSizeExceededError)
+    }.to raise_error do |err|
+      expect(err.n_ctx).to be_nil
+      expect(err.n_prompt_tokens).to be_nil
+    end
   end
 
   it 'can raise error based on status code 400' do

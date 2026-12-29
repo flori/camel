@@ -71,10 +71,34 @@ module Camel
     # @example Handling a context overflow error
     #   begin
     #     camel.chat(model: 'tiny', messages: long_history)
-    #   rescue Camel::Errors::ContextSizeExceededError
-    #     puts "Prompt too long, try /conversation compact"
+    #   rescue Camel::Errors::ContextSizeExceededError => e
+    #     puts "Prompt too long (#{e.n_prompt_tokens} > #{e.n_ctx})"
     #   end
     class ContextSizeExceededError < BadRequestError
+      # @!attribute [r] n_ctx
+      #   The model's context window size in tokens, as reported by
+      #   the engine in the error body. `nil` when the engine
+      #   omits this field.
+      #
+      #   @return [Integer, nil]
+      attr_reader :n_ctx
+
+      # @!attribute [r] n_prompt_tokens
+      #   The token count of the prompt that triggered the overflow,
+      #   as reported by the engine in the error body. `nil` when
+      #   the engine omits this field.
+      #
+      #   @return [Integer, nil]
+      attr_reader :n_prompt_tokens
+
+      # @param message [String] the error message
+      # @param n_ctx [Integer, nil] the engine's context window size
+      # @param n_prompt_tokens [Integer, nil] the prompt's token count
+      def initialize(message = nil, n_ctx: nil, n_prompt_tokens: nil)
+        @n_ctx           = n_ctx
+        @n_prompt_tokens = n_prompt_tokens
+        super(message)
+      end
     end
 
     # Camel error class for handling timeout errors when communicating with

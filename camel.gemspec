@@ -23,7 +23,7 @@ Gem::Specification.new do |s|
 
   s.specification_version = 4
 
-  s.add_development_dependency("gem_hadar".freeze, [">= 2.28.1".freeze])
+  s.add_development_dependency("gem_hadar".freeze, [">= 3.0.3".freeze])
   s.add_development_dependency("all_images".freeze, ["~> 0.12".freeze])
   s.add_development_dependency("rspec".freeze, ["~> 3.2".freeze])
   s.add_development_dependency("kramdown".freeze, ["~> 2.0".freeze])

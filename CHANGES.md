@@ -1,5 +1,26 @@
 # Changes
 
+## 2026-12-30 v0.2.0
+
+### Features
+- Exposed `n_ctx` and `n_prompt_tokens` attributes on
+  `Camel::Errors::ContextSizeExceededError`. These fields are populated from
+  the engine's error response when available and default to `nil` for backward
+  compatibility.
+
+### Improvements
+- Updated `Camel::Client#request` to explicitly pass `n_ctx` and
+  `n_prompt_tokens` when raising `Camel::Errors::ContextSizeExceededError`.
+- Refined the error raising mechanism to use explicit `.new` instantiation to
+  correctly handle keyword arguments and avoid backtrace interpretation issues.
+
+### Testing
+- Added test cases for `Camel::Errors::ContextSizeExceededError` to verify that
+  `n_ctx` and `n_prompt_tokens` are correctly extracted when present in the
+  engine response.
+- Added test cases to confirm that `n_ctx` and `n_prompt_tokens` default to
+  `nil` when the engine omits these fields.
+
 ## 2026-12-29 v0.1.0
 
 ### Features

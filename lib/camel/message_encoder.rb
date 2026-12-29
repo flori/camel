@@ -70,11 +70,16 @@ class Camel::MessageEncoder
           image_url: { url: image.data_url }
         }
       end
-      {
-        role:       message.role,
+      result = {
+        role:    message.role,
         content:    ,
-        tool_calls: message.tool_calls.full?
-      }.compact
+      }
+      result[:tool_calls] = message.tool_calls if message.tool_calls.full?
+      if message.role == 'tool'
+        result[:tool_call_id] = message.tool_call_id if message.tool_call_id
+        result[:name]         = message.tool_name    if message.tool_name
+      end
+      result.compact
     end
   end
 end

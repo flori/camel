@@ -78,6 +78,26 @@ describe Camel::MessageEncoder do
       expect(result[0]).not_to have_key(:tool_calls)
     end
 
+    it 'emits tool_call_id and name for tool-role messages' do
+      message = Camel::Message.new(
+        role: 'tool', content: '22\u00b0C sunny',
+        tool_name: 'get_weather', tool_call_id: 'call_xyz789'
+      )
+      result = described_class.new(message).perform
+      expect(result[0][:tool_call_id]).to eq 'call_xyz789'
+      expect(result[0][:name]).to eq 'get_weather'
+    end
+
+    it 'omits tool_call_id and name for non-tool messages' do
+      message = Camel::Message.new(
+        role: 'user', content: 'hi',
+        tool_name: 'ignored', tool_call_id: 'should_not_appear'
+      )
+      result = described_class.new(message).perform
+      expect(result[0]).not_to have_key(:tool_call_id)
+      expect(result[0]).not_to have_key(:name)
+    end
+
     it 'drops storage-only fields (thinking, tool_name)' do
       message = Camel::Message.new(
         role: 'assistant', content: 'hi',

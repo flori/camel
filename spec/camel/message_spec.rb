@@ -51,6 +51,35 @@ describe Camel::Message do
     end
   end
 
+  context 'with tool_call_id' do
+    let :message do
+      described_class.new(
+        role:         'tool',
+        content:      'result here',
+        tool_name:    'search',
+        tool_call_id: 'call_abc123'
+      )
+    end
+
+    it 'stores tool_call_id' do
+      expect(message.tool_call_id).to eq 'call_abc123'
+    end
+
+    it 'includes tool_call_id in as_json' do
+      expect(message.as_json).to eq(
+        role:         'tool',
+        content:      'result here',
+        tool_name:    'search',
+        tool_call_id: 'call_abc123'
+      )
+    end
+
+    it 'round-trips through JSON' do
+      restored = described_class.from_hash(JSON(message.to_json))
+      expect(restored.tool_call_id).to eq 'call_abc123'
+    end
+  end
+
   context 'with images' do
     let :message do
       described_class.new(

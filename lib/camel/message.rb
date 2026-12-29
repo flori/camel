@@ -53,6 +53,12 @@ class Camel::Message
   # @return [ String, nil ] the name of the tool, or nil if not set
   attr_reader :tool_name
 
+  # The tool_call_id attribute reader returns the ID of the tool call that
+  # this message is a response to.
+  #
+  # @return [ String, nil ] the tool call ID, or nil if not set
+  attr_reader :tool_call_id
+
   # The initialize method sets up a new Message instance with the specified attributes.
   #
   # @param role [ String ] the role of the message sender, such as 'user' or 'assistant'
@@ -60,10 +66,11 @@ class Camel::Message
   # @param thinking [ String, nil ] optional thinking content for the message
   # @param images [ Camel::Image, Array<Camel::Image>, nil ] optional image objects associated with the message
   # @param tool_calls [ Hash, Array<Hash>, nil ] optional tool calls made in the message
-  def initialize(role:, content:, thinking: nil, images: nil, tool_calls: nil, tool_name: nil, **)
+  # @param tool_call_id [ String, nil ] the ID of the tool call this message responds to
+  def initialize(role:, content:, thinking: nil, images: nil, tool_calls: nil, tool_name: nil, tool_call_id: nil, **)
     images and images = Array(images).map { Camel::Image.convert(_1) }
-    @role, @content, @thinking, @images, @tool_calls, @tool_name =
+    @role, @content, @thinking, @images, @tool_calls, @tool_name, @tool_call_id =
       role, content, thinking, images, (Array(tool_calls) if tool_calls),
-      tool_name
+      tool_name, tool_call_id
   end
 end
